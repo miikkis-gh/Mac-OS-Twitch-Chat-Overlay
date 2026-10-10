@@ -19,6 +19,7 @@
 		A100000C001 /* HotkeyRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000C000 /* HotkeyRecorderView.swift */; };
 		A100000D001 /* AlertsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000D000 /* AlertsWindow.swift */; };
 		A100000E001 /* AlertsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000E000 /* AlertsViewController.swift */; };
+		A100000F001 /* WebOverlayViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000F000 /* WebOverlayViewController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,6 +38,7 @@
 		A100000C000 /* HotkeyRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyRecorderView.swift; sourceTree = "<group>"; };
 		A100000D000 /* AlertsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertsWindow.swift; sourceTree = "<group>"; };
 		A100000E000 /* AlertsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertsViewController.swift; sourceTree = "<group>"; };
+		A100000F000 /* WebOverlayViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebOverlayViewController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -99,6 +101,7 @@
 				A100000C000 /* HotkeyRecorderView.swift */,
 				A100000D000 /* AlertsWindow.swift */,
 				A100000E000 /* AlertsViewController.swift */,
+				A100000F000 /* WebOverlayViewController.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -191,6 +194,7 @@
 				A100000C001 /* HotkeyRecorderView.swift in Sources */,
 				A100000D001 /* AlertsWindow.swift in Sources */,
 				A100000E001 /* AlertsViewController.swift in Sources */,
+				A100000F001 /* WebOverlayViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -321,7 +325,7 @@
 				CODE_SIGN_ENTITLEMENTS = Overlay/Overlay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -334,7 +338,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.overlay.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -350,7 +354,7 @@
 				CODE_SIGN_ENTITLEMENTS = Overlay/Overlay.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -363,7 +367,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.overlay.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

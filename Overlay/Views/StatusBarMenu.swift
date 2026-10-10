@@ -1,6 +1,6 @@
 import AppKit
 
-class StatusBarMenu {
+class StatusBarMenu: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var menu: NSMenu?
 
@@ -26,6 +26,7 @@ class StatusBarMenu {
         self.toggleClickThroughAction = toggleClickThroughAction
         self.openSettingsAction = openSettingsAction
         self.quitAction = quitAction
+        super.init()
 
         setupStatusItem()
     }
@@ -44,6 +45,7 @@ class StatusBarMenu {
 
     private func buildMenu() {
         menu = NSMenu()
+        menu?.delegate = self
 
         // Show/Hide Chat Overlay
         showHideMenuItem = NSMenuItem(title: "Hide Chat", action: #selector(toggleOverlayPressed), keyEquivalent: "")
@@ -77,16 +79,21 @@ class StatusBarMenu {
         menu?.addItem(quitItem)
     }
 
+    // MARK: - NSMenuDelegate
+
+    // Refresh titles whenever the menu opens, whatever changed the state
+    func menuWillOpen(_ menu: NSMenu) {
+        updateMenu()
+    }
+
     func updateMenu() {
         // Update Show/Hide Chat based on window visibility
-        if let appDelegate = NSApplication.shared.delegate as? AppDelegate,
-           let window = appDelegate.overlayWindow {
+        if let window = AppDelegate.shared?.overlayWindow {
             showHideMenuItem?.title = window.isVisible ? "Hide Chat" : "Show Chat"
         }
 
         // Update Show/Hide Alerts based on window visibility
-        if let appDelegate = NSApplication.shared.delegate as? AppDelegate,
-           let window = appDelegate.alertsWindow {
+        if let window = AppDelegate.shared?.alertsWindow {
             showHideAlertsMenuItem?.title = window.isVisible ? "Hide Alerts" : "Show Alerts"
         }
 

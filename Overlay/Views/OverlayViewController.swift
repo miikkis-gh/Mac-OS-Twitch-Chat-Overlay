@@ -2,217 +2,93 @@ import AppKit
 import WebKit
 import Combine
 
-class OverlayViewController: NSViewController, WKNavigationDelegate {
+class OverlayViewController: WebOverlayViewController {
 
-    private var backgroundView: NSVisualEffectView!
-    private var webView: WKWebView!
-    private var dragAreaView: DragAreaView!
+    private static let minimalStyleID = "overlay-minimal-style"
 
-    private var cancellables = Set<AnyCancellable>()
-    private let settings = AppSettings.shared
-
-    override func loadView() {
-        let containerView = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 600))
-        self.view = containerView
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        setupBackgroundView()
-        setupWebView()
-        setupDragArea()
-        setupBindings()
-        loadTwitchChat()
-    }
+    override var initialSize: NSSize { NSSize(width: 400, height: 600) }
+    override var urlString: String { settings.twitchChatURL }
+    override var placeholderTitle: String { "No Chat URL Set" }
+    override var placeholderMessage: String { "Open Settings to add your Twitch chat URL" }
 
     // MARK: - Setup
 
-    private func setupBackgroundView() {
-        backgroundView = NSVisualEffectView(frame: view.bounds)
-        backgroundView.autoresizingMask = [.width, .height]
-        backgroundView.wantsLayer = true
-
-        // Apple-style glassmorphic effect
-        backgroundView.material = .hudWindow
-        backgroundView.blendingMode = .behindWindow
-        backgroundView.state = .active
-        backgroundView.appearance = NSAppearance(named: .darkAqua)
-
-        // Rounded corners
-        backgroundView.layer?.cornerRadius = 12
-        backgroundView.layer?.masksToBounds = true
-
-        // Apply opacity
-        backgroundView.alphaValue = CGFloat(settings.backgroundOpacity)
-
-        view.addSubview(backgroundView)
-    }
-
-    private func setupWebView() {
-        let configuration = WKWebViewConfiguration()
-        configuration.preferences.isElementFullscreenEnabled = false
-
-        // Leave space for drag area at top (30px)
-        let dragAreaHeight: CGFloat = 30
-        let webViewFrame = NSRect(
-            x: 0,
-            y: 0,
-            width: view.bounds.width,
-            height: view.bounds.height - dragAreaHeight
-        )
-
-        webView = WKWebView(frame: webViewFrame, configuration: configuration)
-        webView.autoresizingMask = [.width, .height]
-        webView.navigationDelegate = self
-
-        // Transparent background
-        webView.setValue(false, forKey: "drawsBackground")
-        if #available(macOS 12.0, *) {
-            webView.underPageBackgroundColor = .clear
-        }
-
-        // Hide scrollbars
-        webView.enclosingScrollView?.hasVerticalScroller = false
-        webView.enclosingScrollView?.hasHorizontalScroller = false
-
-        webView.alphaValue = CGFloat(settings.contentOpacity)
-
-        view.addSubview(webView)
-    }
-
-    private func setupDragArea() {
-        // Create a draggable area at the top of the window (30px height)
-        dragAreaView = DragAreaView(frame: NSRect(x: 0, y: view.bounds.height - 30, width: view.bounds.width, height: 30))
-        dragAreaView.autoresizingMask = [.width, .minYMargin]
-        dragAreaView.gripOpacity = CGFloat(settings.backgroundOpacity)
-        view.addSubview(dragAreaView)
-    }
-
-    private func setupBindings() {
-        settings.$backgroundOpacity
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] opacity in
-                self?.backgroundView.alphaValue = CGFloat(opacity)
-                self?.dragAreaView.gripOpacity = CGFloat(opacity)
-            }
-            .store(in: &cancellables)
+    override func setupBindings() {
+        bindBackgroundOpacity(settings.$backgroundOpacity)
 
         settings.$contentOpacity
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] opacity in
                 self?.webView.alphaValue = CGFloat(opacity)
             }
             .store(in: &cancellables)
 
+        // @Published emits its current value on subscribe; viewDidLoad already does
+        // the first load, so only react to changes (dropFirst).
         settings.$twitchChatURL
+            .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.loadTwitchChat()
+                self?.loadContent()
             }
             .store(in: &cancellables)
 
-        settings.$minimalChatStyle
+        Publishers.CombineLatest3(settings.$minimalChatStyle, settings.$chatTextSize, settings.$chatFontFamily)
+            .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.injectMinimalStyleIfNeeded()
+                self?.applyMinimalStyle()
             }
             .store(in: &cancellables)
 
-        settings.$chatTextSize
+        Publishers.CombineLatest(settings.$alertKeywords, settings.$alertHighlightColor)
+            .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.injectMinimalStyleIfNeeded()
-            }
-            .store(in: &cancellables)
-
-        settings.$chatFontFamily
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.injectMinimalStyleIfNeeded()
-            }
-            .store(in: &cancellables)
-
-        settings.$alertKeywords
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.injectKeywordAlertScript()
-            }
-            .store(in: &cancellables)
-
-        settings.$alertHighlightColor
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.injectKeywordAlertScript()
+                self?.applyKeywordHighlighting()
             }
             .store(in: &cancellables)
     }
 
-    // MARK: - Actions
-
-    func loadTwitchChat() {
-        guard !settings.twitchChatURL.isEmpty,
-              let url = URL(string: settings.twitchChatURL) else {
-            // Load a placeholder if no URL is set
-            let html = """
-            <html>
-            <head>
-                <style>
-                    body {
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                        height: 100vh;
-                        margin: 0;
-                        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-                        color: rgba(255, 255, 255, 0.6);
-                        text-align: center;
-                        background: transparent;
-                    }
-                    .placeholder {
-                        padding: 20px;
-                    }
-                    h3 {
-                        margin: 0 0 10px 0;
-                        font-weight: 500;
-                    }
-                    p {
-                        margin: 0;
-                        font-size: 14px;
-                        opacity: 0.7;
-                    }
-                </style>
-            </head>
-            <body>
-                <div class="placeholder">
-                    <h3>No Chat URL Set</h3>
-                    <p>Open Settings to add your Twitch chat URL</p>
-                </div>
-            </body>
-            </html>
-            """
-            webView.loadHTMLString(html, baseURL: nil)
-            return
-        }
-
-        webView.load(URLRequest(url: url))
-    }
-
-    private func injectMinimalStyleIfNeeded() {
+    override func pageDidFinishLoading() {
+        // Inject CSS after page loads if minimal style is enabled
         if settings.minimalChatStyle {
-            injectMinimalCSS()
-        } else {
-            // Reload to remove injected styles
-            loadTwitchChat()
+            // Wait a bit for Twitch to fully render
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.applyMinimalStyle()
+            }
+        }
+
+        // Inject keyword highlighting with delay for Twitch to fully render
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.applyKeywordHighlighting()
         }
     }
 
-    private func injectMinimalCSS() {
-        let fontSize = settings.chatTextSize.fontSize
-        let fontFamily = settings.chatFontFamily == "System"
-            ? "-apple-system, BlinkMacSystemFont, sans-serif"
-            : "'\(settings.chatFontFamily)', -apple-system, sans-serif"
+    // MARK: - Minimal Style
 
-        let css = """
+    private func applyMinimalStyle() {
+        if settings.minimalChatStyle {
+            injectStyle(minimalCSS(), id: Self.minimalStyleID)
+        } else {
+            // The minimal style is a single <style> element, so removing it restores
+            // Twitch's UI without reloading (and losing) the chat
+            removeStyle(id: Self.minimalStyleID)
+        }
+    }
+
+    private func minimalCSS() -> String {
+        let fontSize = settings.chatTextSize.fontSize
+        let fontFamily: String
+        if settings.chatFontFamily == "System" {
+            fontFamily = "-apple-system, BlinkMacSystemFont, sans-serif"
+        } else {
+            let escapedName = settings.chatFontFamily
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "'", with: "\\'")
+            fontFamily = "'\(escapedName)', -apple-system, sans-serif"
+        }
+
+        return """
         /* Hide everything except chat messages */
         .stream-chat-header,
         .chat-input,
@@ -284,198 +160,100 @@ class OverlayViewController: NSViewController, WKNavigationDelegate {
             box-shadow: none !important;
         }
         """
-
-        let js = """
-        var style = document.getElementById('overlay-minimal-style');
-        if (!style) {
-            style = document.createElement('style');
-            style.id = 'overlay-minimal-style';
-            document.head.appendChild(style);
-        }
-        style.textContent = `\(css.replacingOccurrences(of: "\n", with: " "))`;
-        """
-
-        webView.evaluateJavaScript(js) { _, error in
-            if let error = error {
-                print("CSS injection error: \(error)")
-            }
-        }
     }
 
-    // MARK: - WKNavigationDelegate
+    // MARK: - Keyword Highlighting
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // Always hide scrollbars
-        injectScrollbarHidingCSS()
-
-        // Inject CSS after page loads if minimal style is enabled
-        if settings.minimalChatStyle {
-            // Wait a bit for Twitch to fully render
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                self?.injectMinimalCSS()
-            }
-        }
-
-        // Inject keyword alert script with delay for Twitch to fully render
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.injectKeywordAlertScript()
-        }
-    }
-
-    private func injectScrollbarHidingCSS() {
-        let css = """
-        ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
-        * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
-        html, body { overflow: -moz-scrollbars-none !important; }
-        """
-
-        let js = """
-        var style = document.getElementById('overlay-scrollbar-hide');
-        if (!style) {
-            style = document.createElement('style');
-            style.id = 'overlay-scrollbar-hide';
-            document.head.appendChild(style);
-        }
-        style.textContent = `\(css.replacingOccurrences(of: "\n", with: " "))`;
-        """
-
-        webView.evaluateJavaScript(js, completionHandler: nil)
-    }
-
-    private func injectKeywordAlertScript() {
-        guard !settings.alertKeywords.isEmpty else {
-            // Remove existing script if no keywords
-            let removeJS = """
-            var script = document.getElementById('overlay-keyword-alert');
-            if (script) script.remove();
-            """
-            webView.evaluateJavaScript(removeJS, completionHandler: nil)
+    private func applyKeywordHighlighting() {
+        guard let keywordsData = try? JSONEncoder().encode(settings.alertKeywords),
+              let keywordsJSON = String(data: keywordsData, encoding: .utf8) else {
             return
         }
+        let colorLiteral = Self.jsStringLiteral(settings.alertHighlightColor)
 
-        let keywordsJSON = try? JSONEncoder().encode(settings.alertKeywords)
-        let keywordsString = keywordsJSON.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        let highlightColor = settings.alertHighlightColor
-
+        // Runs directly in the page. The observer is kept on `window` so a re-run
+        // (keywords or color changed) disconnects the old one and re-evaluates
+        // existing messages, clearing highlights that no longer match.
         let js = """
         (function() {
-            var existingScript = document.getElementById('overlay-keyword-alert');
-            if (existingScript) existingScript.remove();
+            var keywords = \(keywordsJSON).map(function(k) { return k.toLowerCase(); });
+            var color = \(colorLiteral);
 
-            var script = document.createElement('script');
-            script.id = 'overlay-keyword-alert';
-            script.textContent = `
-                (function() {
-                    var keywords = \(keywordsString);
-                    var highlightColor = '\(highlightColor)';
+            var previous = window.__overlayKeywordHighlight;
+            if (previous) {
+                if (previous.observer) previous.observer.disconnect();
+                if (previous.timer) clearTimeout(previous.timer);
+            }
+            var state = window.__overlayKeywordHighlight = { observer: null, timer: null };
 
-                    function highlightKeywords(element) {
-                        if (!element || !element.textContent) return;
+            var MESSAGE = '.chat-line__message';
+            // @mentions render as mention fragments, separate from plain text fragments
+            var FRAGMENTS = '.text-fragment, .mention-fragment, [data-a-target="chat-message-text"], [data-a-target="chat-message-mention"]';
 
-                        var text = element.textContent.toLowerCase();
-                        var shouldHighlight = keywords.some(function(keyword) {
-                            return text.includes(keyword.toLowerCase());
-                        });
+            function apply(message) {
+                var text = '';
+                message.querySelectorAll(FRAGMENTS).forEach(function(fragment) {
+                    text += ' ' + fragment.textContent;
+                });
+                text = text.toLowerCase();
 
-                        if (shouldHighlight) {
-                            var messageContainer = element.closest('.chat-line__message');
-                            if (messageContainer) {
-                                messageContainer.style.backgroundColor = highlightColor + '40';
-                                messageContainer.style.borderRadius = '4px';
-                            }
-                        }
-                    }
+                var matches = keywords.some(function(keyword) {
+                    return text.indexOf(keyword) !== -1;
+                });
 
-                    function processNewMessages(mutations) {
-                        mutations.forEach(function(mutation) {
-                            mutation.addedNodes.forEach(function(node) {
-                                if (node.nodeType === Node.ELEMENT_NODE) {
-                                    var messages = node.querySelectorAll('.text-fragment, [data-a-target="chat-message-text"]');
-                                    messages.forEach(highlightKeywords);
+                if (matches) {
+                    // !important so the minimal style's transparent background doesn't hide it
+                    message.style.setProperty('background-color', color + '40', 'important');
+                    message.style.setProperty('border-radius', '4px', 'important');
+                    message.setAttribute('data-overlay-highlight', '');
+                } else if (message.hasAttribute('data-overlay-highlight')) {
+                    message.style.removeProperty('background-color');
+                    message.style.removeProperty('border-radius');
+                    message.removeAttribute('data-overlay-highlight');
+                }
+            }
 
-                                    if (node.matches && (node.matches('.text-fragment') || node.matches('[data-a-target="chat-message-text"]'))) {
-                                        highlightKeywords(node);
-                                    }
-                                }
-                            });
-                        });
-                    }
+            function processNode(node) {
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+                var owner = node.closest(MESSAGE);
+                if (owner) {
+                    apply(owner);
+                    return;
+                }
+                node.querySelectorAll(MESSAGE).forEach(apply);
+            }
 
-                    var chatContainer = document.querySelector('[data-a-target="chat-scroller"]') ||
-                                        document.querySelector('.chat-scrollable-area__message-container') ||
-                                        document.querySelector('.simplebar-content');
+            document.querySelectorAll(MESSAGE).forEach(apply);
+            if (keywords.length === 0) return;
 
-                    if (chatContainer) {
-                        var observer = new MutationObserver(processNewMessages);
-                        observer.observe(chatContainer, { childList: true, subtree: true });
+            // Twitch may still be rendering; keep looking for the chat for a while
+            var attempts = 0;
+            function attach() {
+                var chatContainer = document.querySelector('[data-a-target="chat-scroller"]') ||
+                                    document.querySelector('.chat-scrollable-area__message-container') ||
+                                    document.querySelector('.simplebar-content');
+                if (!chatContainer) {
+                    attempts += 1;
+                    if (attempts < 20) state.timer = setTimeout(attach, 1000);
+                    return;
+                }
 
-                        // Process existing messages
-                        var existingMessages = chatContainer.querySelectorAll('.text-fragment, [data-a-target="chat-message-text"]');
-                        existingMessages.forEach(highlightKeywords);
-                    }
-                })();
-            `;
-            document.head.appendChild(script);
+                state.observer = new MutationObserver(function(mutations) {
+                    mutations.forEach(function(mutation) {
+                        mutation.addedNodes.forEach(processNode);
+                    });
+                });
+                state.observer.observe(chatContainer, { childList: true, subtree: true });
+                chatContainer.querySelectorAll(MESSAGE).forEach(apply);
+            }
+            attach();
         })();
         """
 
         webView.evaluateJavaScript(js) { _, error in
             if let error = error {
-                print("Keyword alert script injection error: \(error)")
+                print("Keyword highlight script error: \(error)")
             }
         }
-    }
-}
-
-// MARK: - Drag Area View
-
-class DragAreaView: NSView {
-
-    var gripOpacity: CGFloat = 1.0 {
-        didSet {
-            needsDisplay = true
-        }
-    }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        wantsLayer = true
-    }
-
-    override var mouseDownCanMoveWindow: Bool {
-        return true
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        return true
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.performDrag(with: event)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        // Hide grip when opacity is 0
-        guard gripOpacity > 0 else { return }
-
-        // Draw a subtle grip indicator
-        NSColor.white.withAlphaComponent(0.3 * gripOpacity).setFill()
-
-        let gripWidth: CGFloat = 36
-        let gripHeight: CGFloat = 5
-        let gripRect = NSRect(
-            x: (bounds.width - gripWidth) / 2,
-            y: (bounds.height - gripHeight) / 2,
-            width: gripWidth,
-            height: gripHeight
-        )
-
-        let path = NSBezierPath(roundedRect: gripRect, xRadius: 2.5, yRadius: 2.5)
-        path.fill()
     }
 }

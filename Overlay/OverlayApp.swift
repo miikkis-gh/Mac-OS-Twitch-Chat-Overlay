@@ -1,13 +1,8 @@
 import SwiftUI
 
-class AppState: ObservableObject {
-    static let shared = AppState()
-}
-
 @main
 struct OverlayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @StateObject private var appState = AppState.shared
 
     var body: some Scene {
         WindowGroup(id: "hidden") {

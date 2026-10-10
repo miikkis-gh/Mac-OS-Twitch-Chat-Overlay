@@ -3,6 +3,13 @@ import SwiftUI
 import Combine
 
 class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    /// With the SwiftUI app lifecycle, NSApp.delegate is SwiftUI's own object rather
+    /// than this class, so other code reaches the app delegate through this instead.
+    private(set) static weak var shared: AppDelegate?
+
+    static let defaultChatSize = NSSize(width: 400, height: 600)
+    static let defaultAlertsSize = NSSize(width: 400, height: 300)
+
     var overlayWindow: OverlayWindow?
     var overlayViewController: OverlayViewController?
     var alertsWindow: AlertsWindow?
@@ -13,8 +20,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppDelegate.shared = self
         setupOverlayWindow()
         setupAlertsWindow()
+        setupClickThrough()
         setupStatusBarMenu()
         setupHotkeyManager()
         setupMainMenu()
@@ -31,21 +40,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Setup
 
     private func setupOverlayWindow() {
-        let settings = AppSettings.shared
-        let defaultFrame = NSRect(x: 0, y: 0, width: 400, height: 600)
+        // Read the saved frame before creating the window, since the window saves its frame as it changes
+        let savedFrame = reachableFrame(AppSettings.shared.windowFrame)
 
-        let frame: NSRect
-        if let savedFrame = settings.windowFrame {
-            frame = savedFrame
-        } else {
-            frame = defaultFrame
-        }
-
-        overlayWindow = OverlayWindow(contentRect: frame)
+        overlayWindow = OverlayWindow(contentRect: savedFrame ?? NSRect(origin: .zero, size: Self.defaultChatSize))
         overlayViewController = OverlayViewController()
         overlayWindow?.contentViewController = overlayViewController
 
-        if settings.isFirstLaunch {
+        // Center on first launch, or if the saved position is on a disconnected display
+        if savedFrame == nil {
             overlayWindow?.center()
         }
 
@@ -54,29 +57,38 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func setupAlertsWindow() {
-        let settings = AppSettings.shared
-        let defaultFrame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        let savedFrame = reachableFrame(AppSettings.shared.alertsWindowFrame)
 
-        let frame: NSRect
-        let shouldCenter: Bool
-        if let savedFrame = settings.alertsWindowFrame {
-            frame = savedFrame
-            shouldCenter = false
-        } else {
-            frame = defaultFrame
-            shouldCenter = true
-        }
-
-        alertsWindow = AlertsWindow(contentRect: frame)
+        alertsWindow = AlertsWindow(contentRect: savedFrame ?? NSRect(origin: .zero, size: Self.defaultAlertsSize))
         alertsViewController = AlertsViewController()
         alertsWindow?.contentViewController = alertsViewController
 
-        // Center on first use
-        if shouldCenter {
+        if savedFrame == nil {
             alertsWindow?.center()
         }
 
         // Don't show alerts window by default - user toggles it on
+    }
+
+    /// Returns the frame if its drag bar is on a connected screen, so the window can still be grabbed.
+    private func reachableFrame(_ frame: NSRect?) -> NSRect? {
+        guard let frame = frame else { return nil }
+        let dragBar = NSRect(x: frame.minX, y: frame.maxY - 30, width: frame.width, height: 30)
+        let isReachable = NSScreen.screens.contains { screen in
+            let overlap = screen.frame.intersection(dragBar)
+            return overlap.width >= 40 && overlap.height >= 10
+        }
+        return isReachable ? frame : nil
+    }
+
+    private func setupClickThrough() {
+        // The hotkey, the menu bar item and the Settings toggle all change this one setting
+        AppSettings.shared.$clickThroughEnabled
+            .sink { [weak self] enabled in
+                self?.overlayWindow?.ignoresMouseEvents = enabled
+                self?.alertsWindow?.ignoresMouseEvents = enabled
+            }
+            .store(in: &cancellables)
     }
 
     func toggleAlertsWindow() {
@@ -87,7 +99,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 window.makeKeyAndOrderFront(nil)
             }
         }
-        statusBarMenu?.updateMenu()
     }
 
     private func setupStatusBarMenu() {
@@ -200,21 +211,44 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 window.makeKeyAndOrderFront(nil)
             }
         }
-        statusBarMenu?.updateMenu()
     }
 
     func toggleClickThrough() {
-        let settings = AppSettings.shared
-        settings.clickThroughEnabled.toggle()
+        // Both windows follow the setting (see setupClickThrough)
+        AppSettings.shared.clickThroughEnabled.toggle()
+    }
 
-        // Toggle both windows together
-        overlayWindow?.ignoresMouseEvents = settings.clickThroughEnabled
-        alertsWindow?.ignoresMouseEvents = settings.clickThroughEnabled
-        statusBarMenu?.updateMenu()
+    func resetChatWindowPosition() {
+        resetPosition(of: overlayWindow, size: Self.defaultChatSize)
+    }
+
+    func resetAlertsWindowPosition() {
+        resetPosition(of: alertsWindow, size: Self.defaultAlertsSize)
+    }
+
+    /// Centers the window on the main screen with the given size.
+    private func resetPosition(of window: NSWindow?, size: NSSize) {
+        guard let window = window else { return }
+        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
+        let origin = NSPoint(
+            x: screenFrame.midX - size.width / 2,
+            y: screenFrame.midY - size.height / 2
+        )
+        window.setFrame(NSRect(origin: origin, size: size), display: true, animate: true)
     }
 
     func openSettings() {
-        // Always create a fresh settings window
+        // Temporarily lower overlays so settings can receive input
+        overlayWindow?.level = .normal
+        alertsWindow?.level = .normal
+        NSApplication.shared.activate(ignoringOtherApps: true)
+
+        // Reuse the open window rather than stacking a second one
+        if let window = settingsWindow {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+
         let settingsView = SettingsView()
         let hostingController = NSHostingController(rootView: settingsView)
 
@@ -224,15 +258,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.setContentSize(NSSize(width: 400, height: 560))
         window.minSize = NSSize(width: 400, height: 170)
         window.maxSize = NSSize(width: 400, height: 900)
+        // settingsWindow owns the window; AppKit releasing it on close as well would over-release it
+        window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
         settingsWindow = window
 
-        // Temporarily lower overlays so settings can receive input
-        overlayWindow?.level = .normal
-        alertsWindow?.level = .normal
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
     }
 
     @objc private func showAboutPanel() {

@@ -34,6 +34,23 @@ class OverlayWindow: NSWindow {
 
         // Allow window to become key for receiving input
         acceptsMouseMovedEvents = true
+
+        // Dragging moves the window without calling setFrame, so save on move too
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(frameDidMove(_:)),
+            name: NSWindow.didMoveNotification,
+            object: self
+        )
+    }
+
+    /// Stores the frame so the window reopens in the same place. AlertsWindow overrides this.
+    func persistFrame(_ frame: NSRect) {
+        AppSettings.shared.windowFrame = frame
+    }
+
+    @objc private func frameDidMove(_ notification: Notification) {
+        persistFrame(frame)
     }
 
     // Allow window to become key window (receive keyboard input)
@@ -49,11 +66,11 @@ class OverlayWindow: NSWindow {
     // Save frame when window is moved or resized
     override func setFrame(_ frameRect: NSRect, display displayFlag: Bool) {
         super.setFrame(frameRect, display: displayFlag)
-        AppSettings.shared.windowFrame = frameRect
+        persistFrame(frameRect)
     }
 
     override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
         super.setFrame(frameRect, display: displayFlag, animate: animateFlag)
-        AppSettings.shared.windowFrame = frameRect
+        persistFrame(frameRect)
     }
 }

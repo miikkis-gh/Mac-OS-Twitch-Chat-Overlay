@@ -1,6 +1,6 @@
 # Twitch Chat Overlay for macOS
 
-![macOS](https://img.shields.io/badge/macOS-12.0+-blue)
+![macOS](https://img.shields.io/badge/macOS-13.0+-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.0+-orange)
 ![License](https://img.shields.io/badge/License-All%20Rights%20Reserved-red)
 
@@ -32,10 +32,12 @@ xattr -cr /Applications/Overlay.app
 - Displays Twitch chat in a floating window that stays on top of games
 - Separate alerts overlay for StreamElements, Streamlabs, or any browser source
 - Transparent glassmorphic background (Apple-style blur effect)
-- Click-through mode so you can interact with your game (toggle with Ctrl+§)
+- Click-through mode so you can interact with your game (toggle with Ctrl+§, or Ctrl+` on US keyboards)
 - Minimal chat style strips away the Twitch UI, leaving just usernames and messages
 - Adjustable text size (small/medium/large) and opacity controls
-- Keyword alerts highlight messages containing specific words
+- Keyword alerts highlight messages containing specific words (including @mentions)
+- Links clicked in chat open in your default browser
+- Reloads automatically if the connection drops
 - Custom hotkey configuration
 - Custom font selection for chat
 - Remembers window positions between sessions
@@ -64,7 +66,7 @@ Both windows share the same click-through toggle, so one hotkey controls both.
 |--------|-----|
 | Move window | Drag the bar at the top |
 | Resize | Drag edges/corners |
-| Toggle click-through | Ctrl+§ (customizable) |
+| Toggle click-through | Ctrl+§ on ISO keyboards, Ctrl+` on US keyboards (customizable) |
 | Show/hide alerts | Menu bar icon |
 | Settings | Cmd+, or menu bar icon |
 
@@ -72,7 +74,7 @@ Both windows share the same click-through toggle, so one hotkey controls both.
 
 In Settings, expand "Advanced Options" to access:
 
-- **Custom Hotkey** — Change the click-through toggle shortcut to any key combination
+- **Custom Hotkey** — Change the click-through toggle shortcut. It must include Control, Option or Command
 - **Chat Font** — Choose a different font for chat messages (requires Minimal Style)
 - **Keyword Alerts** — Add words to highlight in chat (e.g., your username). Matching messages get a colored background
 
@@ -88,13 +90,13 @@ Doesn't work with true exclusive fullscreen (the game takes over the display com
 
 **Overlay not showing in game** — Make sure your game is set to fullscreen windowed or borderless, not exclusive fullscreen.
 
-**Hotkey not working** — Go to System Settings → Privacy & Security → Accessibility and enable Overlay. Restart the app.
+**Hotkey not working** — Another app may already use the same shortcut. Pick a different one under Settings → Advanced Options → Custom Hotkey.
 
 **Chat not loading** — Double-check your URL is a valid Twitch popout chat link.
 
 **Alerts not loading** — Make sure your alerts URL is correct. StreamElements/Streamlabs URLs should start with their domain.
 
-**Window disappeared** — Use Settings → Reset Chat Window Position or Reset Alerts Window Position.
+**Window disappeared** — Use Settings → Reset Chat Window Position or Reset Alerts Window Position. Windows saved on a display that is no longer connected are re-centered automatically.
 
 ## Built with
 

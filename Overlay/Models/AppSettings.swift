@@ -186,8 +186,19 @@ class AppSettings: ObservableObject {
 
         // Advanced options
         self.advancedOptionsEnabled = defaults.object(forKey: Keys.advancedOptionsEnabled) as? Bool ?? false
-        self.hotkeyKeyCode = UInt16(defaults.object(forKey: Keys.hotkeyKeyCode) as? Int ?? 10) // kVK_ISO_Section
-        self.hotkeyModifiers = defaults.object(forKey: Keys.hotkeyModifiers) as? UInt ?? NSEvent.ModifierFlags.control.rawValue
+        let storedKeyCode = defaults.object(forKey: Keys.hotkeyKeyCode) as? Int
+        let storedModifiers = (defaults.object(forKey: Keys.hotkeyModifiers) as? UInt)
+            .map { NSEvent.ModifierFlags(rawValue: $0).intersection(HotkeyManager.modifierMask).rawValue }
+        if let keyCode = storedKeyCode, let modifiers = storedModifiers,
+           HotkeyManager.isValidHotkey(modifiers: modifiers) {
+            self.hotkeyKeyCode = UInt16(keyCode)
+            self.hotkeyModifiers = modifiers
+        } else {
+            // Nothing saved, or an older recorder saved a combination without
+            // Control/Option/Command (e.g. Caps Lock + key) that would hijack typing
+            self.hotkeyKeyCode = HotkeyManager.defaultKeyCode
+            self.hotkeyModifiers = HotkeyManager.defaultModifiers
+        }
         self.chatFontFamily = defaults.string(forKey: Keys.chatFontFamily) ?? "System"
         self.alertKeywords = defaults.object(forKey: Keys.alertKeywords) as? [String] ?? []
         self.alertHighlightColor = defaults.string(forKey: Keys.alertHighlightColor) ?? "#FFFF00"
@@ -197,9 +208,23 @@ class AppSettings: ObservableObject {
         self.alertsBackgroundOpacity = defaults.object(forKey: Keys.alertsBackgroundOpacity) as? Double ?? 1.0
     }
 
-    // MARK: - First Launch Detection
+    // MARK: - URL Helpers
 
-    var isFirstLaunch: Bool {
-        return defaults.object(forKey: Keys.windowFrame) == nil
+    /// Trims whitespace and adds https:// when the scheme is missing.
+    static func normalizedURLString(_ string: String) -> String {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("://") else { return trimmed }
+        return "https://" + trimmed
+    }
+
+    /// Returns a loadable http(s) URL, or nil if the string isn't one.
+    static func webURL(from string: String) -> URL? {
+        guard let url = URL(string: normalizedURLString(string)),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        return url
     }
 }

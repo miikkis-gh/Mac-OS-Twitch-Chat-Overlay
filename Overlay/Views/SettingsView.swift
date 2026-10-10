@@ -72,7 +72,7 @@ struct SettingsView: View {
                     NativeTextField(
                         text: $urlText,
                         placeholder: "https://www.twitch.tv/popout/channel/chat",
-                        onSubmit: { settings.twitchChatURL = urlText }
+                        onSubmit: applyChatURL
                     )
                     .frame(height: 22)
 
@@ -80,11 +80,9 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
 
-                    Button("Apply URL") {
-                        settings.twitchChatURL = urlText
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(urlText == settings.twitchChatURL)
+                    Button("Apply URL", action: applyChatURL)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(urlText == settings.twitchChatURL)
                 }
 
                 Divider()
@@ -144,18 +142,11 @@ struct SettingsView: View {
                     Text("Click-Through Mode")
                         .font(.headline)
 
+                    // The app delegate applies this to both overlay windows
                     Toggle("Enable click-through", isOn: $settings.clickThroughEnabled)
                         .toggleStyle(.switch)
-                        .onChange(of: settings.clickThroughEnabled) { newValue in
-                            // Find the overlay windows and update them directly
-                            if let appDelegate = NSApplication.shared.delegate as? AppDelegate {
-                                appDelegate.overlayWindow?.ignoresMouseEvents = newValue
-                                appDelegate.alertsWindow?.ignoresMouseEvents = newValue
-                                appDelegate.statusBarMenu?.updateMenu()
-                            }
-                        }
 
-                    Text("When enabled, clicks pass through the overlay. Use Ctrl+§ to toggle.")
+                    Text("When enabled, clicks pass through the overlay. Use \(hotkeyDisplayString) to toggle.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -168,17 +159,7 @@ struct SettingsView: View {
                         .font(.headline)
 
                     Button("Reset Chat Window Position") {
-                        if let appDelegate = NSApplication.shared.delegate as? AppDelegate,
-                           let overlayWindow = appDelegate.overlayWindow {
-                            let defaultSize = NSSize(width: 400, height: 600)
-                            let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
-                            let newOrigin = NSPoint(
-                                x: screenFrame.midX - defaultSize.width / 2,
-                                y: screenFrame.midY - defaultSize.height / 2
-                            )
-                            let newFrame = NSRect(origin: newOrigin, size: defaultSize)
-                            overlayWindow.setFrame(newFrame, display: true, animate: true)
-                        }
+                        AppDelegate.shared?.resetChatWindowPosition()
                     }
 
                     Text("Centers the chat window on screen with default size")
@@ -196,7 +177,7 @@ struct SettingsView: View {
                     NativeTextField(
                         text: $alertsURLText,
                         placeholder: "https://streamelements.com/overlay/...",
-                        onSubmit: { settings.alertsURL = alertsURLText }
+                        onSubmit: applyAlertsURL
                     )
                     .frame(height: 22)
 
@@ -204,11 +185,9 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
 
-                    Button("Apply URL") {
-                        settings.alertsURL = alertsURLText
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(alertsURLText == settings.alertsURL)
+                    Button("Apply URL", action: applyAlertsURL)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(alertsURLText == settings.alertsURL)
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -226,17 +205,7 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
 
                     Button("Reset Alerts Window Position") {
-                        if let appDelegate = NSApplication.shared.delegate as? AppDelegate,
-                           let alertsWindow = appDelegate.alertsWindow {
-                            let defaultSize = NSSize(width: 400, height: 300)
-                            let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
-                            let newOrigin = NSPoint(
-                                x: screenFrame.midX - defaultSize.width / 2,
-                                y: screenFrame.midY - defaultSize.height / 2
-                            )
-                            let newFrame = NSRect(origin: newOrigin, size: defaultSize)
-                            alertsWindow.setFrame(newFrame, display: true, animate: true)
-                        }
+                        AppDelegate.shared?.resetAlertsWindowPosition()
                     }
 
                     Text("Centers the alerts window on screen with default size")
@@ -282,6 +251,7 @@ struct SettingsView: View {
                             }
                             .pickerStyle(.menu)
                             .labelsHidden()
+                            .disabled(!settings.minimalChatStyle)
 
                             Text("Requires Minimal Style to be enabled")
                                 .font(.caption)
@@ -358,6 +328,21 @@ struct SettingsView: View {
             urlText = settings.twitchChatURL
             alertsURLText = settings.alertsURL
         }
+    }
+
+    private var hotkeyDisplayString: String {
+        HotkeyRecorderField.displayString(keyCode: settings.hotkeyKeyCode, modifiers: settings.hotkeyModifiers)
+    }
+
+    // Trims the URL and adds https:// if missing. Re-applying the same URL reloads the page.
+    private func applyChatURL() {
+        urlText = AppSettings.normalizedURLString(urlText)
+        settings.twitchChatURL = urlText
+    }
+
+    private func applyAlertsURL() {
+        alertsURLText = AppSettings.normalizedURLString(alertsURLText)
+        settings.alertsURL = alertsURLText
     }
 
     private func addKeyword() {

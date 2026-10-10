@@ -2,6 +2,25 @@ import AppKit
 import Carbon.HIToolbox
 
 class HotkeyManager {
+    /// Modifiers that make up a hotkey. Caps Lock, Fn and numeric-pad flags are ignored.
+    static let modifierMask: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
+
+    /// A hotkey needs at least one of these, otherwise it would swallow ordinary typing system-wide.
+    static let requiredModifiers: NSEvent.ModifierFlags = [.control, .option, .command]
+
+    /// Ctrl+§ on ISO keyboards. ANSI/JIS keyboards have no § key, so they get the key
+    /// in the same position (`) instead.
+    static var defaultKeyCode: UInt16 {
+        let layoutType = KBGetLayoutType(Int16(LMGetKbdType()))
+        return layoutType == UInt32(kKeyboardISO) ? UInt16(kVK_ISO_Section) : UInt16(kVK_ANSI_Grave)
+    }
+
+    static let defaultModifiers: UInt = NSEvent.ModifierFlags.control.rawValue
+
+    static func isValidHotkey(modifiers: UInt) -> Bool {
+        return !NSEvent.ModifierFlags(rawValue: modifiers).intersection(requiredModifiers).isEmpty
+    }
+
     private let toggleAction: () -> Void
     private var localMonitor: Any?
     private var hotKeyRef: EventHotKeyRef?
@@ -10,7 +29,7 @@ class HotkeyManager {
     private var currentKeyCode: UInt16
     private var currentModifiers: UInt
 
-    init(toggleAction: @escaping () -> Void, keyCode: UInt16 = UInt16(kVK_ISO_Section), modifiers: UInt = NSEvent.ModifierFlags.control.rawValue) {
+    init(toggleAction: @escaping () -> Void, keyCode: UInt16, modifiers: UInt) {
         self.toggleAction = toggleAction
         self.currentKeyCode = keyCode
         self.currentModifiers = modifiers
@@ -24,28 +43,9 @@ class HotkeyManager {
     }
 
     func updateHotkey(keyCode: UInt16, modifiers: UInt) {
-        // Unregister existing hotkey
-        if let hotKeyRef = hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
-            self.hotKeyRef = nil
-        }
-
-        // Update stored values
         currentKeyCode = keyCode
         currentModifiers = modifiers
-
-        // Register new hotkey
-        let hotKeyID = EventHotKeyID(signature: OSType(0x4F564C59), id: 1) // "OVLY"
-        let carbonMods = carbonModifiers(from: NSEvent.ModifierFlags(rawValue: modifiers))
-
-        RegisterEventHotKey(
-            UInt32(keyCode),
-            carbonMods,
-            hotKeyID,
-            GetApplicationEventTarget(),
-            0,
-            &hotKeyRef
-        )
+        registerHotkey()
     }
 
     private func setupLocalMonitor() {
@@ -76,11 +76,20 @@ class HotkeyManager {
             nil
         )
 
-        // Register hotkey with current key code and modifiers
+        registerHotkey()
+    }
+
+    /// Registers the current key combination, replacing any previous registration.
+    private func registerHotkey() {
+        if let hotKeyRef = hotKeyRef {
+            UnregisterEventHotKey(hotKeyRef)
+            self.hotKeyRef = nil
+        }
+
         let hotKeyID = EventHotKeyID(signature: OSType(0x4F564C59), id: 1) // "OVLY"
         let carbonMods = carbonModifiers(from: NSEvent.ModifierFlags(rawValue: currentModifiers))
 
-        RegisterEventHotKey(
+        let status = RegisterEventHotKey(
             UInt32(currentKeyCode),
             carbonMods,
             hotKeyID,
@@ -88,6 +97,10 @@ class HotkeyManager {
             0,
             &hotKeyRef
         )
+
+        if status != noErr {
+            print("Failed to register hotkey (keyCode \(currentKeyCode), modifiers \(currentModifiers)): OSStatus \(status)")
+        }
     }
 
     private func removeMonitors() {
@@ -100,14 +113,11 @@ class HotkeyManager {
     }
 
     private func isHotkeyPressed(_ event: NSEvent) -> Bool {
-        // Check for configured hotkey
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let requiredFlags = NSEvent.ModifierFlags(rawValue: currentModifiers).intersection(.deviceIndependentFlagsMask)
+        // Compare only real modifiers so Caps Lock or Fn don't break the match
+        let flags = event.modifierFlags.intersection(HotkeyManager.modifierMask)
+        let requiredFlags = NSEvent.ModifierFlags(rawValue: currentModifiers).intersection(HotkeyManager.modifierMask)
 
-        let isCorrectKey = event.keyCode == currentKeyCode
-        let hasRequiredModifiers = flags == requiredFlags
-
-        return isCorrectKey && hasRequiredModifiers
+        return event.keyCode == currentKeyCode && flags == requiredFlags
     }
 
     private func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {

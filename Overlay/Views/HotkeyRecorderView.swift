@@ -25,8 +25,8 @@ struct HotkeyRecorderView: NSViewRepresentable {
 }
 
 class HotkeyRecorderField: NSTextField {
-    var keyCode: UInt16 = UInt16(kVK_ISO_Section)
-    var modifiers: UInt = NSEvent.ModifierFlags.control.rawValue
+    var keyCode: UInt16 = HotkeyManager.defaultKeyCode
+    var modifiers: UInt = HotkeyManager.defaultModifiers
     var onHotkeyChanged: ((UInt16, UInt) -> Void)?
 
     private var isRecording = false
@@ -56,7 +56,7 @@ class HotkeyRecorderField: NSTextField {
             stringValue = "Press keys..."
             textColor = .placeholderTextColor
         } else {
-            stringValue = hotkeyDisplayString()
+            stringValue = HotkeyRecorderField.displayString(keyCode: keyCode, modifiers: modifiers)
             textColor = .labelColor
         }
     }
@@ -79,15 +79,19 @@ class HotkeyRecorderField: NSTextField {
             return
         }
 
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.intersection(HotkeyManager.modifierMask)
 
-        // Require at least one modifier key
-        if flags.isEmpty {
-            // Escape cancels recording
-            if event.keyCode == UInt16(kVK_Escape) {
-                isRecording = false
-                updateDisplay()
-            }
+        // Escape cancels recording
+        if flags.isEmpty && event.keyCode == UInt16(kVK_Escape) {
+            isRecording = false
+            updateDisplay()
+            return
+        }
+
+        // Require Control, Option or Command. Caps Lock, Fn or Shift alone would turn
+        // an ordinary key into a system-wide hotkey and swallow it in every app.
+        guard HotkeyManager.isValidHotkey(modifiers: flags.rawValue) else {
+            NSSound.beep()
             return
         }
 
@@ -112,7 +116,7 @@ class HotkeyRecorderField: NSTextField {
         return super.resignFirstResponder()
     }
 
-    private func hotkeyDisplayString() -> String {
+    static func displayString(keyCode: UInt16, modifiers: UInt) -> String {
         var parts: [String] = []
         let flags = NSEvent.ModifierFlags(rawValue: modifiers)
 
@@ -135,7 +139,7 @@ class HotkeyRecorderField: NSTextField {
         return parts.joined()
     }
 
-    private func keyCodeToString(_ keyCode: UInt16) -> String {
+    private static func keyCodeToString(_ keyCode: UInt16) -> String {
         // Common key codes
         switch Int(keyCode) {
         case kVK_ISO_Section: return "§"
@@ -220,7 +224,7 @@ class HotkeyRecorderField: NSTextField {
         }
     }
 
-    private func characterForKeyCode(_ keyCode: UInt16) -> String? {
+    private static func characterForKeyCode(_ keyCode: UInt16) -> String? {
         let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
         guard let layoutData = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
             return nil
